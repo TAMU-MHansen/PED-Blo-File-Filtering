@@ -540,7 +540,7 @@ def start_analysis():
             post_radius = float(post_radius_value.get('1.0', 'end-1c'))
             post_filter_type = post_filter_clicked.get()
 
-            print(f"Previewing with parameters: Filter={filter_type}, Radius={radius}, Gamma={gamma}, Post-Filter={post_filter_type}, Post-Radius={post_radius}")
+            print(f"Saving with parameters: Filter={filter_type}, Radius={radius}, Gamma={gamma}, Post-Filter={post_filter_type}, Post-Radius={post_radius}")
 
             if cb_var.get():
                 lower = int(cv_lower.get('1.0', 'end-1c'))
@@ -548,11 +548,11 @@ def start_analysis():
             else:
                 lower = 0
                 upper = 0
+
             file_array = np.zeros(np.array(file.data).shape, dtype='uint8')
             # creates a list for multiprocessing to pass each process the image and filter parameters
             multiprocessing_list = [[]]
             index = 0
-            start_time = time.time()
             for y in range(len(file.data)):
                 for x in range(len(file.data[y])):
                     multiprocessing_list.append([])
@@ -574,10 +574,17 @@ def start_analysis():
             pool.close()
             pool.join()
 
+            # plt.figure(figsize=(6, 6))
+            # # We use vmin/vmax to force the plot to show raw intensity, preventing auto-scaling
+            # plt.imshow(results[10750], cmap='gray', vmin=0, vmax=255)
+            # plt.show()
+
             # 3. RECONSTRUCTION (The first "Hang")
             print("Reassembling data array from chunks... (This may freeze for 10-30s)", flush=True)
             t0 = time.time()
-            
+
+            # inspect_pixel(np.array(file, dtype='uint8'), 50, 50)
+
             # Dimensions (Assuming no rescale based on previous conversation)
             file_y, file_x = file.data.shape[0], file.data.shape[1]
             img_h, img_w = file.data.shape[2], file.data.shape[3]
@@ -588,30 +595,37 @@ def start_analysis():
             except Exception as e:
                 print(f"FAILED during array reconstruction: {e}")
                 return
-
+            
             # Delete results to free up RAM immediately
             del results
             print(f"Reassembly done in {time.time() - t0:.1f}s.", flush=True)
 
             # 4. PREPARING METADATA
             print("Preparing metadata...", flush=True)
-            stem_file_array = hs.signals.Signal2D(file_array)
+
+            # stem_file_array = hs.signals.Signal2D(file_array)
+            # # inspect_pixel(file_array, 50, 50)
+
+            # # Load the original file structure (non-lazy to ensure we get the dicts)
+            # orig_file_struct = rsciio.blockfile.file_reader(input_file_path, lazy=False)
+            
+            # # Extract the dictionaries we need
+            # original_axes = orig_file_struct[0]['axes']
+            # original_meta = orig_file_struct[0]['metadata']
+            
+            # # CORRECT METHOD: Pass axes and metadata during creation
+            # stem_file_array = hs.signals.Signal2D(
+            #     file_array, 
+            #     axes=original_axes, 
+            #     metadata=original_meta
+            #     )
+            
+            # Connor's saving method
+            stem_file_array = file.deepcopy()
+            stem_file_array.data = np.ascontiguousarray(file_array)  # Ensure data is contiguous for saving
+            
+
             del file_array  # Free up memory immediately after creating the signal
-
-            # Load the original file structure (non-lazy to ensure we get the dicts)
-            orig_file_struct = rsciio.blockfile.file_reader(input_file_path, lazy=False)
-            
-            # Extract the dictionaries we need
-            original_axes = orig_file_struct[0]['axes']
-            original_meta = orig_file_struct[0]['metadata']
-            
-            # CORRECT METHOD: Pass axes and metadata during creation
-            stem_file_array = hs.signals.Signal2D(
-                file_array, 
-                axes=original_axes, 
-                metadata=original_meta
-                )
-
             # Construct filename
             file_name = input_file_path[:-4]
             if filter_type != 'None': file_name += f'_{filter_type}_r{radius}'
@@ -629,11 +643,12 @@ def start_analysis():
             stem_file_array.save(save_path, overwrite=True)
             
             print(f"Save successful! Write time: {time.time() - t0:.1f}s", flush=True)
-            
+            del stem_file_array
+            gc.collect()
             # Update GUI label if it exists
             try:
                 label3['text'] = label3['text'] + "Filtered file saved.\n"
-                del stem_file_array
+                
             except:
                 pass
             
